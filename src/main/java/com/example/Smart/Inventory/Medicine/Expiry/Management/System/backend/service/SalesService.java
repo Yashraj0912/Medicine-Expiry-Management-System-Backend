@@ -1,12 +1,15 @@
 package com.example.Smart.Inventory.Medicine.Expiry.Management.System.backend.service;
 
-import com.example.Smart.Inventory.Medicine.Expiry.Management.System.database.*;
-import com.example.Smart.Inventory.Medicine.Expiry.Management.System.database.repository.*;
-
+import com.example.Smart.Inventory.Medicine.Expiry.Management.System.database.MedicineId;
+import com.example.Smart.Inventory.Medicine.Expiry.Management.System.database.medicineRecord;
+import com.example.Smart.Inventory.Medicine.Expiry.Management.System.database.repository.MedicineRepository;
+import com.example.Smart.Inventory.Medicine.Expiry.Management.System.database.repository.SalesRepository;
+import com.example.Smart.Inventory.Medicine.Expiry.Management.System.database.sales;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -15,9 +18,8 @@ public class SalesService {
     private final SalesRepository salesRepository;
     private final MedicineRepository medicineRepository;
 
-    public SalesService(
-            SalesRepository salesRepository,
-            MedicineRepository medicineRepository) {
+    public SalesService(SalesRepository salesRepository,
+                        MedicineRepository medicineRepository) {
         this.salesRepository = salesRepository;
         this.medicineRepository = medicineRepository;
     }
@@ -29,18 +31,19 @@ public class SalesService {
             throw new RuntimeException("No medicines selected");
         }
 
-        for (medicineRecord selectedMedicine : sale.getMedName()) {
+        // The request holds only name + batchNumber, so collect the real rows
+        List<medicineRecord> sold = new ArrayList<>();
+
+        for (medicineRecord selected : sale.getMedName()) {
 
             MedicineId id = new MedicineId(
-                    selectedMedicine.getName(),
-                    selectedMedicine.getBatchNumber()
-            );
+                    selected.getName(), selected.getBatchNumber());
 
             medicineRecord medicine = medicineRepository.findById(id)
                     .orElseThrow(() -> new RuntimeException("Batch not found"));
 
-            if (medicine.getLc() == null ||
-                    medicine.getLc().isBefore(LocalDate.now())) {
+            if (medicine.getLc() == null
+                    || medicine.getLc().isBefore(LocalDate.now())) {
                 throw new RuntimeException("Cannot sell expired medicine");
             }
 
@@ -49,9 +52,11 @@ public class SalesService {
             }
 
             medicine.setQuantity(medicine.getQuantity() - 1);
-            medicineRepository.save(medicine);
+            sold.add(medicine);
         }
 
+        sale.setId(0); // a client-sent id must not overwrite an old sale
+        sale.setMedName(sold);
         sale.setSaleDate(LocalDate.now());
 
         return salesRepository.save(sale);
@@ -66,17 +71,14 @@ public class SalesService {
     }
 
     public List<sales> getMonthlySales(int year, int month) {
-        LocalDate startDate = LocalDate.of(year, month, 1);
-        LocalDate endDate = startDate.withDayOfMonth(startDate.lengthOfMonth());
-
-        return salesRepository.findBySaleDateBetween(startDate, endDate);
+        LocalDate start = LocalDate.of(year, month, 1);
+        return salesRepository.findBySaleDateBetween(
+                start, start.withDayOfMonth(start.lengthOfMonth()));
     }
 
     public List<sales> getYearlySales(int year) {
-        LocalDate startDate = LocalDate.of(year, 1, 1);
-        LocalDate endDate = LocalDate.of(year, 12, 31);
-
-        return salesRepository.findBySaleDateBetween(startDate, endDate);
+        return salesRepository.findBySaleDateBetween(
+                LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
     }
 
     public List<sales> searchSalesByCustomer(String name) {

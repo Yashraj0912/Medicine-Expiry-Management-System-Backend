@@ -2,11 +2,9 @@ package com.example.Smart.Inventory.Medicine.Expiry.Management.System.backend.se
 
 import com.example.Smart.Inventory.Medicine.Expiry.Management.System.database.medicineRecord;
 import com.example.Smart.Inventory.Medicine.Expiry.Management.System.database.repository.MedicineRepository;
-
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -19,55 +17,32 @@ public class QuantityService {
         this.medicineRepository = medicineRepository;
     }
 
-    // Calculate combined stock for each medicine
+    // Expired batches count as 0, so a fully expired medicine still shows up
     public Map<String, Integer> getTotalStockByMedicine() {
-
         LocalDate today = LocalDate.now();
-
-        return medicineRepository.findAll()
-                .stream()
-                .filter(medicine ->
-                        medicine.getLc() != null &&
-                                !medicine.getLc().isBefore(today))
+        return medicineRepository.findAll().stream()
                 .collect(Collectors.groupingBy(
                         medicineRecord::getName,
-                        Collectors.summingInt(
-                                medicineRecord::getQuantity
-                        )
-                ));
+                        Collectors.summingInt(m ->
+                                m.getLc() != null && !m.getLc().isBefore(today)
+                                        ? m.getQuantity() : 0)));
     }
 
-    // Medicines with critical stock (below 20)
     public Map<String, Integer> getCriticalStock() {
-
-        return getTotalStockByMedicine()
-                .entrySet()
-                .stream()
-                .filter(entry -> entry.getValue() < 20)
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey,
-                        Map.Entry::getValue
-                ));
+        return stockBetween(0, 20);
     }
 
-    // Medicines with warning stock (20 to 49)
     public Map<String, Integer> getWarningStock() {
-
-        return getTotalStockByMedicine()
-                .entrySet()
-                .stream()
-                .filter(entry ->
-                        entry.getValue() >= 20 &&
-                                entry.getValue() < 50
-                )
-                .collect(Collectors.toMap(
-                        Map.Entry::getKey,
-                        Map.Entry::getValue
-                ));
+        return stockBetween(20, 50);
     }
 
-    // Get all stock information
     public Map<String, Integer> getAllStock() {
         return getTotalStockByMedicine();
+    }
+
+    private Map<String, Integer> stockBetween(int min, int max) {
+        return getTotalStockByMedicine().entrySet().stream()
+                .filter(e -> e.getValue() >= min && e.getValue() < max)
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 }
